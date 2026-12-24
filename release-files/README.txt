@@ -1,0 +1,33 @@
+First-person tactics - release build
+====================================
+
+Start the game
+--------------
+Requirement: Node.js 20 or newer (https://nodejs.org).
+
+  Linux / macOS:  ./start.sh
+  Windows:        double-click start.bat
+  Any system:     node serve.mjs game --port 8080 --open
+
+Then open http://localhost:8080/ (the start scripts open it for you).
+
+Without Node.js, any static web server works, e.g. with Python 3:
+
+  cd game && python3 -m http.server 8080
+
+Opening game/index.html directly from the file system does NOT work:
+browsers block JavaScript modules on file:// URLs.
+
+Play on your phone
+------------------
+Start the server on your computer, then open http://<your-computer-ip>:8080/
+on a phone in the same Wi-Fi network.
+
+Controls
+--------
+  Desktop: click to look with the mouse, W A S D to move, Shift to run,
+           C to crouch, F (or the Focus button) for focus mode, Esc to free the mouse.
+  Phone:   left thumb on the move stick, drag the right half to look,
+           buttons for crouch and focus.
+
+In focus mode the world only moves while you move.
