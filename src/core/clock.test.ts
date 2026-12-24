@@ -8,26 +8,26 @@ const on: ClockState = { worldTime: 0, focus: { active: true, meter: 50 } };
 
 describe('focus mode (GDD §3.2)', () => {
   it('outside focus the world runs in real time and the meter refills', () => {
-    const { clock, worldDt } = stepClock(off, 1, 0, false);
+    const { clock, worldDt } = stepClock(off, 1, 0, 0);
     expect(worldDt).toBe(1);
     expect(clock.focus.meter).toBe(50 + BALANCE.focus.refillPerSecond);
   });
 
   it('in focus, standing still pauses the world but still drains the meter', () => {
-    const { clock, worldDt } = stepClock(on, 1, 0, false);
+    const { clock, worldDt } = stepClock(on, 1, 0, 0);
     expect(worldDt).toBe(0);
     expect(clock.worldTime).toBe(0);
     expect(clock.focus.meter).toBe(50 - BALANCE.focus.drainPerSecond);
   });
 
-  it('in focus, world time follows the player speed, and actions cost a slice of time', () => {
-    expect(stepClock(on, 1, 0.5, false).worldDt).toBe(0.5);
-    expect(stepClock(on, 1, 3, false).worldDt).toBe(1); // capped at real time
-    expect(stepClock(on, 0.1, 0, true).worldDt).toBeCloseTo(BALANCE.focus.actionWorldSeconds);
+  it('in focus, world time follows the player speed, and an action lets its duration pass', () => {
+    expect(stepClock(on, 1, 0.5, 0).worldDt).toBe(0.5);
+    expect(stepClock(on, 1, 3, 0).worldDt).toBe(1); // capped at real time
+    expect(stepClock(on, 0.1, 0, BALANCE.actions.aimed).worldDt).toBeCloseTo(BALANCE.actions.aimed);
   });
 
   it('focus ends by itself when the meter is empty', () => {
-    const { clock } = stepClock({ worldTime: 0, focus: { active: true, meter: 1 } }, 1, 0, false);
+    const { clock } = stepClock({ worldTime: 0, focus: { active: true, meter: 1 } }, 1, 0, 0);
     expect(clock.focus).toEqual({ active: false, meter: 0 });
   });
 
@@ -40,7 +40,7 @@ describe('focus mode (GDD §3.2)', () => {
 
   it('does not change the input clock', () => {
     const copy = structuredClone(on);
-    stepClock(on, 1, 1, true);
+    stepClock(on, 1, 1, 1);
     toggleFocus(on);
     expect(on).toEqual(copy);
   });

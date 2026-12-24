@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from './balance';
 import { look, resolveCollisions, walk } from './movement';
 import type { PlayerState, World } from './types';
+import { noWounds } from './wounds';
 
 const open: World = { bounds: { min: { x: -10, z: -10 }, max: { x: 10, z: 10 } }, obstacles: [] };
-const player: PlayerState = { pos: { x: 0, z: 0 }, yaw: 0, pitch: 0, stance: 'stand' };
+const player = {
+  pos: { x: 0, z: 0 },
+  yaw: 0,
+  pitch: 0,
+  stance: 'stand' as const,
+  wounds: noWounds(),
+};
 
 describe('movement (GDD §4.1)', () => {
   it('forward at heading 0 walks towards −z at walking speed', () => {
@@ -54,8 +61,15 @@ describe('movement (GDD §4.1)', () => {
     expect(resolveCollisions({ x: 3.9, z: 2 }, 0.3, box)).toEqual({ x: 4.3, z: 2 });
   });
 
+  it('leg wounds slow the walk (GDD §4.4)', () => {
+    const hurt = { ...player, wounds: { ...player.wounds, legs: 2 } };
+    expect(walk(hurt, { forward: 1, strafe: 0, run: false }, 1, open).player.pos.z).toBeCloseTo(
+      -BALANCE.move.walk * 0.7,
+    );
+  });
+
   it('looking wraps the heading and clamps the pitch', () => {
-    const p = look(player, Math.PI * 1.5, 10);
+    const p = look(player as unknown as PlayerState, Math.PI * 1.5, 10);
     expect(p.yaw).toBeCloseTo(-Math.PI / 2);
     expect(p.pitch).toBe(BALANCE.move.maxPitch);
   });
