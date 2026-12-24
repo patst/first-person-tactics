@@ -63,10 +63,18 @@ body {
   text-align: center;
 }
 
-.hud-buttons {
+.hud-actions {
   position: absolute;
   right: calc(12px + env(safe-area-inset-right));
   bottom: calc(12px + env(safe-area-inset-bottom));
+  left: calc(12px + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hud-buttons {
   display: flex;
   gap: 8px;
   pointer-events: auto;
@@ -181,13 +189,12 @@ body {
 
 .hud-hint {
   top: auto;
-  bottom: calc(144px + env(safe-area-inset-bottom));
+  bottom: calc(196px + env(safe-area-inset-bottom));
 }
 
 .hud-buttons {
   flex-wrap: wrap;
   justify-content: flex-end;
-  max-width: calc(100% - 24px);
 }
 
 .hud-button:disabled {
@@ -195,9 +202,6 @@ body {
 }
 
 .hud-fire {
-  position: absolute;
-  right: calc(12px + env(safe-area-inset-right));
-  bottom: calc(76px + env(safe-area-inset-bottom));
   min-width: 120px;
   min-height: 56px;
   background: rgba(176, 42, 32, 0.88);
@@ -247,7 +251,6 @@ body {
   background: rgba(17, 20, 28, 0.55);
   font-size: 14px;
   text-align: left;
-  backdrop-filter: blur(2px);
 }
 
 .hud-alert {

@@ -150,6 +150,9 @@ export class Hud {
     );
     this.fireButton.classList.add('hud-fire');
     this.fireButton.hidden = true;
+    // Fire sits above the button row, however many lines the row wraps to.
+    const actionsColumn = el('div', 'hud-actions');
+    actionsColumn.append(this.fireButton, buttons);
 
     // ---- target overlay (GDD §4.3, Q17) ----
     this.overlay = el('div', 'hud-target', { 'data-testid': 'target-overlay' });
@@ -208,8 +211,7 @@ export class Hud {
       this.hint,
       status,
       this.busyText,
-      this.fireButton,
-      buttons,
+      actionsColumn,
       this.stickBase,
       this.toastEl,
       this.fx,

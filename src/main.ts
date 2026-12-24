@@ -57,7 +57,8 @@ function boot(): void {
   let checkpoint: SimState = state;
   saveCheckpoint(state); // GDD §4c: mission start is a checkpoint
 
-  const view = new WorldView(canvas, state.world, pickQuality(touch));
+  const lowQuality = new URLSearchParams(location.search).get('quality') === 'low';
+  const view = new WorldView(canvas, state.world, pickQuality(touch, lowQuality));
   let target: { enemyId: string; choice: ShotKey } | null = null;
 
   const fire = () => {

@@ -12,13 +12,16 @@ export interface Quality {
   /** Highest device pixel ratio to render at. */
   maxPixelRatio: number;
   shadowMapSize: number;
+  antialias: boolean;
 }
 
 /** GDD §5.2: phones get the same scene with cheaper settings. */
-export function pickQuality(coarsePointer: boolean): Quality {
+export function pickQuality(coarsePointer: boolean, low = false): Quality {
+  // `low`: the cheapest settings, for slow machines and the e2e tests (software rendering in CI).
+  if (low) return { maxPixelRatio: 0.5, shadowMapSize: 512, antialias: false };
   return coarsePointer
-    ? { maxPixelRatio: 1.5, shadowMapSize: 1024 }
-    : { maxPixelRatio: 2, shadowMapSize: 2048 };
+    ? { maxPixelRatio: 1.5, shadowMapSize: 1024, antialias: true }
+    : { maxPixelRatio: 2, shadowMapSize: 2048, antialias: true };
 }
 
 const TRACER_SECONDS = 0.15;
@@ -71,7 +74,7 @@ export class WorldView {
   ) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: quality.antialias,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
