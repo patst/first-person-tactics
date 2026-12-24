@@ -26,12 +26,13 @@ on a phone in the same Wi-Fi network.
 Controls
 --------
   Desktop: click to look with the mouse, W A S D to move, Shift to run,
-           C to crouch, F (or the Focus button) for focus mode,
+           C to crouch, E or Enter to end your turn in combat,
            click an enemy to target it and click again to fire,
            1-5 choose Snap / Head / Torso / Arms / Legs, R reload,
            B bandage, Esc to free the mouse.
   Phone:   left thumb on the move stick, drag the right half to look,
            tap an enemy, pick a shot next to it, then Fire; buttons for
-           Reload, Bandage, Crouch and Focus.
+           Reload, Bandage, Crouch and End turn.
 
-In focus mode the world only moves while you move.
+Exploring runs in real time. In combat you take turns: in your turn the world
+waits and you have two actions (dots show the cost), then each enemy acts once.

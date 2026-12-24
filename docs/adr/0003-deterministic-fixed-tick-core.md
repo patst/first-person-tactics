@@ -5,7 +5,7 @@
 
 ## Context
 
-The game runs in real time with a focus mode that slows world time (GDD §3.2). Its predecessor used a pure, command-based core, which made rules easy to test and kept multiplayer possible. A real-time game needs a different shape of the same idea.
+The game runs in real time while exploring and goes turn by turn in combat (GDD §3.2). Its predecessor used a pure, command-based core, which made rules easy to test and kept multiplayer possible. A real-time game needs a different shape of the same idea.
 
 ## Options considered
 
@@ -15,7 +15,7 @@ The game runs in real time with a focus mode that slows world time (GDD §3.2). 
 
 ## Decision
 
-We will keep the simulation in `src/core/` as a **pure, deterministic function of fixed ticks** (option 1). The core imports nothing from three.js, the DOM, timers or `Math.random`; ESLint enforces it. Two clocks: the player moves in real time, the world in focus-scaled world time.
+We will keep the simulation in `src/core/` as a **pure, deterministic function of fixed ticks** (option 1). The core imports nothing from three.js, the DOM, timers or `Math.random`; ESLint enforces it. World time runs with the real time outside combat; in combat it stands still in the player's turn and runs in the enemy turn.
 
 ## Consequences
 

@@ -38,7 +38,7 @@ describe('simulation ticks (GDD §3.1, ADR-0003)', () => {
       forward: 1,
       strafe: i % 2 ? 0.5 : -0.5,
       lookYaw: 0.01,
-      toggleFocus: i === 30,
+      endTurn: i === 60,
       fire: i === 50 ? fireAt().fire : null,
     }));
     const play = () => inputs.reduce((s, input) => stepSim(s, input, shooterBrain), range());
@@ -52,42 +52,112 @@ describe('simulation ticks (GDD §3.1, ADR-0003)', () => {
   });
 });
 
-describe('focus mode in the world (GDD §3.2)', () => {
-  it('the world waits while the player stands still, and moves when they move', () => {
-    let s = run(range(), { toggleFocus: true });
-    const t = s.clock.worldTime;
-    s = run(s, {}, 30);
-    expect(s.clock.worldTime).toBe(t);
-    s = run(s, { forward: 1, run: true }, 30);
-    expect(s.clock.worldTime).toBeGreaterThan(t);
+/** An enemy brain that is in a fight and shoots whenever it can. */
+const fightBrain: EnemyBrain = (s, e) => ({
+  ...idleBrain(s, e, 0),
+  mind: { ...e.mind, mode: 'fight', awareness: 1 },
+  fire: true,
+});
+const types = (events: { type: string }[]) => events.map((e) => e.type);
+
+describe('combat turns (GDD §3.2)', () => {
+  it('firing starts combat: the shot happens at once and uses one of two actions', () => {
+    const s = stepSim(range(), { ...NO_INPUT, ...fireAt() });
+    expect(types(s.events)).toEqual(expect.arrayContaining(['combatStarted', 'turn', 'shot']));
+    expect(s.clock.combat).toMatchObject({ phase: 'player', actionsLeft: 1, turn: 1 });
+    expect(s.player.ammo).toBe(BALANCE.weapons.carbine.magazine - 1);
+    expect(s.player.action).toBeNull();
+    // The world is frozen in the player's turn.
+    const later = run(s, {}, 60);
+    expect(later.clock.worldTime).toBe(s.clock.worldTime);
+    expect(later.clock.combat?.phase).toBe('player');
   });
 
-  it('a shot in focus lets its time pass at once and resolves in the same tick', () => {
-    const s = run(range(), { toggleFocus: true });
-    const after = stepSim(s, { ...NO_INPUT, ...fireAt('e1', true) });
-    expect(after.clock.worldTime - s.clock.worldTime).toBeCloseTo(BALANCE.actions.aimed);
-    expect(after.events.some((e) => e.type === 'shot')).toBe(true);
-    expect(after.player.ammo).toBe(BALANCE.weapons.carbine.magazine - 1);
-    expect(after.player.action).toBeNull();
+  it('an aimed shot costs both actions and ends the turn; a second one is refused', () => {
+    const s = stepSim(range(), { ...NO_INPUT, ...fireAt() });
+    expect(stepSim(s, { ...NO_INPUT, ...fireAt('e1', true) }).events).toContainEqual({
+      type: 'rejected',
+      reason: 'noActions',
+    });
+    const aimed = stepSim(range(), { ...NO_INPUT, ...fireAt('e1', true) });
+    expect(aimed.clock.combat?.phase).toBe('enemy');
   });
 
-  it('the first enemy shot at the player starts focus (Q9)', () => {
-    const { state, events } = once(range(), {}, 30, shooterBrain);
-    expect(events.some((e) => e.type === 'autoFocus')).toBe(true);
-    expect(state.clock.focus.active).toBe(true);
-    expect(state.enemies.e1!.hasShot).toBe(true);
+  it('when no enemy fights after the enemy turn, real time resumes', () => {
+    let s = stepSim(range(), { ...NO_INPUT, ...fireAt() });
+    s = stepSim(s, { ...NO_INPUT, endTurn: true });
+    expect(s.clock.combat?.phase).toBe('enemy');
+    const { state, events } = once(s, {}, 3);
+    expect(types(events)).toContain('combatEnded');
+    expect(state.clock.combat).toBeNull();
+  });
+
+  it('in the enemy turn each fighting enemy acts once, then it is the player turn again', () => {
+    let s = stepSim(range(), { ...NO_INPUT, ...fireAt() }, fightBrain);
+    s = stepSim(s, { ...NO_INPUT, endTurn: true }, fightBrain);
+    const { state, events } = once(s, {}, 120, fightBrain);
+    expect(events.filter((e) => e.type === 'enemyActs')).toEqual([
+      { type: 'enemyActs', enemyId: 'e1' },
+    ]);
+    expect(events.filter((e) => e.type === 'shot' && e.shooterId === 'e1')).toHaveLength(1);
+    expect(events).toContainEqual({ type: 'turn', phase: 'player', turn: 2 });
+    expect(state.clock.combat).toMatchObject({ phase: 'player', actionsLeft: 2, turn: 2 });
+  });
+
+  it('an enemy that spots the player starts combat with the player turn', () => {
+    const { state, events } = once(range(), {}, 2, fightBrain);
+    expect(types(events)).toContain('combatStarted');
+    expect(state.clock.combat?.phase).toBe('player');
+  });
+
+  it('a move walks at most 4 m and then costs an action', () => {
+    const s0 = stepSim(range(), { ...NO_INPUT, ...fireAt() }); // 1 action left
+    const start = s0.player.pos;
+    let s = s0;
+    for (let i = 0; i < 120 && s.clock.combat?.phase === 'player'; i++) {
+      s = stepSim(s, { ...NO_INPUT, strafe: 1, run: true });
+    }
+    const walked = Math.hypot(s.player.pos.x - start.x, s.player.pos.z - start.z);
+    expect(walked).toBeCloseTo(BALANCE.combat.moveMetres, 1);
+    // That used the last action, so the turn is over.
+    expect(s.clock.combat).toMatchObject({ phase: 'enemy', actionsLeft: 0 });
+  });
+
+  it('a short step does not cost an action; stopping after a real move does', () => {
+    const s0 = stepSim(range(), { ...NO_INPUT, ...fireAt() });
+    const step = run(run(s0, { strafe: 1 }, 5), {}, 1);
+    expect(step.clock.combat?.actionsLeft).toBe(1);
+    const walk = run(run(s0, { strafe: 1 }, 30), {}, 1);
+    expect(walk.clock.combat?.actionsLeft).toBe(0);
+  });
+
+  it('wounds bleed once per round in combat', () => {
+    const s = range();
+    const hurt = {
+      ...s,
+      player: { ...s.player, wounds: { ...s.player.wounds, bleeding: 2 } },
+    };
+    let x = stepSim(hurt, { ...NO_INPUT, ...fireAt() });
+    x = run(x, {}, 300); // a long think in the player's turn costs nothing
+    expect(x.player.hp).toBe(s.player.hp);
+    x = stepSim(x, { ...NO_INPUT, endTurn: true });
+    const { events } = once(x, {}, 3);
+    expect(events).toContainEqual({ type: 'bled', id: 'player', damage: 2 });
+  });
+
+  it('a reload under way when combat starts finishes at once', () => {
+    const s = range();
+    const low = { ...s, player: { ...s.player, ammo: 3 } };
+    let x = stepSim(low, { ...NO_INPUT, reload: true });
+    expect(x.player.action?.kind).toBe('reload');
+    x = stepSim(x, NO_INPUT, fightBrain);
+    expect(x.clock.combat).not.toBeNull();
+    expect(x.player.action).toBeNull();
+    expect(x.player.ammo).toBe(BALANCE.weapons.carbine.magazine);
   });
 });
 
 describe('actions (GDD §4.3, §4.4)', () => {
-  it('in real time a snap shot fires after its duration and makes noise', () => {
-    const ticks = Math.ceil(BALANCE.actions.snap / BALANCE.tickSeconds) + 1;
-    const { events, state } = once(range(), fireAt(), ticks);
-    const shot = events.find((e) => e.type === 'shot');
-    expect(shot).toMatchObject({ shooterId: 'player', targetId: 'e1' });
-    expect(state.player.ammo).toBe(BALANCE.weapons.carbine.magazine - 1);
-  });
-
   it('rejects actions it cannot do', () => {
     const s = range();
     expect(stepSim(s, { ...NO_INPUT, ...fireAt('nobody') }).events).toContainEqual({
@@ -102,7 +172,8 @@ describe('actions (GDD §4.3, §4.4)', () => {
       type: 'rejected',
       reason: 'notBleeding',
     });
-    const busy = stepSim(s, { ...NO_INPUT, ...fireAt() });
+    const low = { ...s, player: { ...s.player, ammo: 3 } };
+    const busy = stepSim(low, { ...NO_INPUT, reload: true });
     expect(stepSim(busy, { ...NO_INPUT, ...fireAt() }).events).toContainEqual({
       type: 'rejected',
       reason: 'busy',
@@ -173,24 +244,5 @@ describe('the mission (GDD §4c)', () => {
     const lost = run(dying, {}, 2);
     expect(lost.mission.status).toBe('lost');
     expect(run(lost, { forward: 1 }, 10).player.pos).toEqual(lost.player.pos);
-  });
-});
-
-describe('an action under way when focus starts (GDD §3.2)', () => {
-  it('keeps world time running until it is done', () => {
-    let s = createMission('range', 1);
-    s = stepSim(s, { ...NO_INPUT, fire: { targetId: 'e1', aimed: false, part: 'torso' } });
-    for (let i = 0; i < 30; i++) s = stepSim(s, NO_INPUT); // the snap shot is done
-    s = stepSim(s, { ...NO_INPUT, reload: true });
-    expect(s.player.action?.kind).toBe('reload');
-    s = stepSim(s, { ...NO_INPUT, toggleFocus: true });
-    expect(s.clock.focus.active).toBe(true);
-    for (let i = 0; i < 60 * 2 + 5; i++) s = stepSim(s, NO_INPUT);
-    expect(s.player.action).toBeNull();
-    expect(s.player.ammo).toBe(20);
-    // Once it is done, standing still freezes the world again.
-    const t = s.clock.worldTime;
-    s = stepSim(s, NO_INPUT);
-    expect(s.clock.worldTime).toBe(t);
   });
 });

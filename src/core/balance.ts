@@ -5,17 +5,20 @@
 export const BALANCE = {
   /** GDD §3.1: the simulation runs in fixed steps (seconds). */
   tickSeconds: 1 / 60,
-  /** GDD §3.2: focus mode. */
-  focus: {
-    max: 100,
-    /** Drain per real second while focus is on, whether or not the player moves. */
-    drainPerSecond: 12,
-    /** Refill per real second while focus is off. */
-    refillPerSecond: 5,
-    /** Focus can only be switched on with at least this much in the meter. */
-    minToStart: 20,
-    /** Being spotted closer than this starts focus by itself. */
-    autoSpotDistance: 8,
+  /** GDD §3.2: combat turns. */
+  combat: {
+    actionsPerTurn: 2,
+    /** What each action costs in the player's turn. */
+    cost: { snap: 1, aimed: 2, move: 1, reload: 1, bandage: 2 },
+    /** A move in the player's turn: at most this far, and it only counts from this far. */
+    moveMetres: 4,
+    minMoveMetres: 0.5,
+    /** An enemy's slot in the enemy turn lasts at most this long (world seconds) … */
+    enemySlotMax: 1.2,
+    /** … and ends this long after its shot has landed. */
+    enemySlotAfterShot: 0.35,
+    /** An enemy reloads this fast in its slot. */
+    enemyReload: 0.6,
   },
   /** GDD §4.1: movement, metres per second. */
   move: {
@@ -27,7 +30,7 @@ export const BALANCE = {
     eyeCrouch: 1.05,
     maxPitch: 1.45,
   },
-  /** GDD §4.3: how long actions take, in world seconds (in focus they pass at once). */
+  /** GDD §4.3: how long actions take in real time, in seconds (in combat the player's are instant). */
   actions: {
     snap: 0.25,
     aimed: 0.6,

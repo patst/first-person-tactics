@@ -15,7 +15,7 @@ import { installDebugApi } from './app/debugApi';
 import { InputCollector, type ShotKey } from './app/input';
 import { clearCheckpoint, loadCheckpoint, saveCheckpoint } from './app/persistence';
 import { pickQuality, WorldView } from './render/worldView';
-import { Hud, type TargetView } from './ui/hud';
+import { enemyName, Hud, type TargetView } from './ui/hud';
 
 const SHOT_KEYS: ShotKey[] = ['snap', 'head', 'torso', 'arms', 'legs'];
 const BLOCK_TEXT = {
@@ -30,6 +30,8 @@ const REJECT_TEXT = {
   noBandage: 'No bandages left',
   notBleeding: 'Not bleeding',
   fullMag: 'Magazine is full',
+  noActions: 'Not enough actions left — end your turn (E)',
+  notYourTurn: 'Wait for your turn',
 } as const;
 
 /** `?mission=range|yard&seed=n` start a fresh mission (used by tests); otherwise a checkpoint resumes. */
@@ -97,7 +99,7 @@ function boot(): void {
     hudRoot,
     {
       crouch: () => input.pressCrouch(),
-      focus: () => input.pressFocus(),
+      endTurn: () => input.pressEndTurn(),
       reload: () => input.pressReload(),
       bandage: () => input.pressBandage(),
       fire,
@@ -122,6 +124,9 @@ function boot(): void {
         view.shot(state, e.shooterId, e.targetId, e.hit, e.part);
         if (e.targetId === 'player') {
           if (e.hit) hud.hurt();
+          // GDD §3.2: say what the acting enemy did.
+          const result = e.hit ? `hits your ${e.part} −${e.damage}` : 'misses';
+          hud.toast(`${enemyName(state, e.shooterId)} fires — ${result}`, 1100);
           break;
         }
         const enemy = state.enemies[e.targetId];
@@ -135,8 +140,11 @@ function boot(): void {
       case 'rejected':
         hud.toast(REJECT_TEXT[e.reason]);
         break;
-      case 'autoFocus':
-        hud.toast('Under fire — focus', 1200);
+      case 'combatStarted':
+        hud.toast('Contact! Combat goes turn by turn', 1600);
+        break;
+      case 'combatEnded':
+        hud.toast('Combat over — real time again', 1600);
         break;
       case 'intel':
         hud.toast('Intel secured — get to the extraction');

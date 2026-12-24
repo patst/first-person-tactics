@@ -1,6 +1,6 @@
 # First-person tactics
 
-A first-person tactical soldier game for the browser, on desktop and phone. You play one soldier in a realistic 3D world. It runs in real time, and in **focus mode** the world only moves while you move, which gives you time to aim and plan.
+A first-person tactical soldier game for the browser, on desktop and phone. You play one soldier in a realistic 3D world. Exploring runs in real time. Once an enemy spots you or you fire, **combat goes turn by turn**: in your turn the world waits and you have two actions (a shot, a short run to cover, a reload…), then each enemy acts once.
 
 It is the new direction of [round-based-game](https://github.com/patst/round-based-game).
 
@@ -10,8 +10,8 @@ It is the new direction of [round-based-game](https://github.com/patst/round-bas
 
 **Controls:**
 
-- **Desktop:** click to look with the mouse · W A S D to move · Shift to run · C to crouch · F or **Focus** for focus mode · click an enemy to target it, click again to fire · 1–5 choose Snap / Head / Torso / Arms / Legs · R reload · B bandage · Esc frees the mouse.
-- **Phone:** left thumb on the move stick (push to the rim to run) · drag the right half to look · tap an enemy, pick a shot next to it, then **Fire** · **Reload**, **Bandage**, **Crouch** and **Focus** buttons.
+- **Desktop:** click to look with the mouse · W A S D to move · Shift to run · C to crouch · E or Enter ends your turn in combat · click an enemy to target it, click again to fire · 1–5 choose Snap / Head / Torso / Arms / Legs · R reload · B bandage · Esc frees the mouse.
+- **Phone:** left thumb on the move stick (push to the rim to run) · drag the right half to look · tap an enemy, pick a shot next to it, then **Fire** · **Reload**, **Bandage**, **Crouch** and, in combat, **End turn** buttons.
 
 ## Development
 

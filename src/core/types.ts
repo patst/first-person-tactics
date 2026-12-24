@@ -98,15 +98,37 @@ export interface EnemyMind {
 export interface Enemy extends Fighter {
   patrol: Vec2[];
   mind: EnemyMind;
-  /** It has shot at the player at least once (GDD §3.2: the first shot starts focus). */
+  /** It has shot at the player at least once. */
   hasShot: boolean;
 }
 
-/** GDD §3.2: focus mode. */
+/** GDD §3.2: combat goes turn by turn; exploring is real time. */
+export interface CombatState {
+  /** Counts from 1. */
+  turn: number;
+  phase: 'player' | 'enemy';
+  /** Actions left in the player's turn. */
+  actionsLeft: number;
+  /** Metres left of the move under way; null when no move is under way; 0 when used up (waiting for the stick to be released). */
+  moveLeft: number | null;
+  /** Metres walked in the move under way. */
+  moved: number;
+  /** Enemies still to act in this enemy turn, in order; null until the enemy turn has begun. */
+  queue: string[] | null;
+  /** The enemy acting now (enemy turn), and when its slot ends (world time). */
+  actor: string | null;
+  actorUntil: number;
+  /** The actor has started its one shot of this slot. */
+  actorFired: boolean;
+  /** Noises made in the player's turn, heard by the enemies when their turn starts. */
+  heard: Noise[];
+}
+
 export interface ClockState {
   /** Seconds of world time since the start; enemies, actions and bleeding use it. */
   worldTime: number;
-  focus: { active: boolean; meter: number };
+  /** Null while exploring (real time). */
+  combat: CombatState | null;
 }
 
 /** GDD §4c: the mission. */
@@ -136,7 +158,8 @@ export interface TickInput {
   lookYaw: number;
   lookPitch: number;
   toggleCrouch: boolean;
-  toggleFocus: boolean;
+  /** End the player's turn in combat (GDD §3.2). */
+  endTurn: boolean;
   /** Start a shot at an enemy (GDD §4.3). */
   fire: { targetId: string; aimed: boolean; part: BodyPart } | null;
   reload: boolean;
@@ -168,14 +191,25 @@ export type SimEvent =
   | { type: 'bled'; id: string; damage: number }
   | { type: 'downed'; id: string }
   | { type: 'spotted'; enemyId: string }
-  | { type: 'autoFocus' }
+  | { type: 'combatStarted' }
+  | { type: 'combatEnded' }
+  | { type: 'turn'; phase: 'player' | 'enemy'; turn: number }
+  | { type: 'enemyActs'; enemyId: string }
   | { type: 'intel' }
   | { type: 'checkpoint' }
   | { type: 'won' }
   | { type: 'lost' }
   | {
       type: 'rejected';
-      reason: 'noAmmo' | 'busy' | 'noTarget' | 'noBandage' | 'notBleeding' | 'fullMag';
+      reason:
+        | 'noAmmo'
+        | 'busy'
+        | 'noTarget'
+        | 'noBandage'
+        | 'notBleeding'
+        | 'fullMag'
+        | 'noActions'
+        | 'notYourTurn';
     };
 
 export interface SimState {
@@ -200,7 +234,7 @@ export const NO_INPUT: TickInput = {
   lookYaw: 0,
   lookPitch: 0,
   toggleCrouch: false,
-  toggleFocus: false,
+  endTurn: false,
   fire: null,
   reload: false,
   bandage: false,

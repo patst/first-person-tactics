@@ -1,4 +1,10 @@
 import { BALANCE, weaponOf, type EnemyMode, type SimState } from '../core';
+
+/** A readable name for an enemy: "Guard 1" for the first in the mission's order. */
+export function enemyName(state: SimState, id: string): string {
+  const i = state.enemyOrder.indexOf(id);
+  return i >= 0 ? `Guard ${i + 1}` : id;
+}
 import { STICK_RADIUS_PX, type ShotKey, type StickState } from '../app/input';
 
 /**
@@ -7,7 +13,7 @@ import { STICK_RADIUS_PX, type ShotKey, type StickState } from '../app/input';
  */
 export interface HudActions {
   crouch(): void;
-  focus(): void;
+  endTurn(): void;
   reload(): void;
   bandage(): void;
   fire(): void;
@@ -68,8 +74,14 @@ function button(
 }
 
 export class Hud {
-  private readonly focusButton: HTMLButtonElement;
-  private readonly focusFill: HTMLElement;
+  private readonly endTurnButton: HTMLButtonElement;
+  private readonly banner: HTMLElement;
+  private readonly bannerTitle: HTMLElement;
+  private readonly bannerPips: HTMLElement;
+  private readonly bannerSub: HTMLElement;
+  private readonly moveBar: HTMLElement;
+  private readonly moveFill: HTMLElement;
+  private readonly moveText: HTMLElement;
   private readonly crouchButton: HTMLButtonElement;
   private readonly reloadButton: HTMLButtonElement;
   private readonly bandageButton: HTMLButtonElement;
@@ -103,13 +115,13 @@ export class Hud {
 
   constructor(root: HTMLElement, actions: HudActions, touch: boolean) {
     root.append(el('div', 'hud-crosshair', { 'aria-hidden': 'true' }));
-    this.vignette = el('div', 'hud-focus-vignette', { 'aria-hidden': 'true' });
+    this.vignette = el('div', 'hud-combat-vignette', { 'aria-hidden': 'true' });
     this.bloodEdge = el('div', 'hud-blood', { 'aria-hidden': 'true' });
     this.hurtFlash = el('div', 'hud-hurt', { 'aria-hidden': 'true' });
     this.hint = el('div', 'hud-hint', { 'data-testid': 'hint' });
     this.hint.textContent = touch
-      ? 'Left thumb: move · right side: look · tap an enemy to aim · Focus: the world moves only when you do'
-      : 'Click to look around · W A S D move · Shift run · C crouch · F focus · click an enemy to aim, again to fire · 1–5 shot · R reload · B bandage';
+      ? 'Left thumb: move · right side: look · tap an enemy to aim · in a fight you have 2 actions per turn'
+      : 'Click to look around · W A S D move · Shift run · C crouch · click an enemy to aim, again to fire · 1–5 shot · R reload · B bandage · E end turn';
 
     // ---- status (top left) ----
     const status = el('div', 'hud-status');
@@ -130,21 +142,26 @@ export class Hud {
     this.bandageButton = button('Bandage', 'bandage', 'Bandage: stops bleeding (B)', () =>
       actions.bandage(),
     );
-    this.focusButton = el('button', 'hud-button hud-focus', {
-      type: 'button',
-      'data-testid': 'focus',
-      'aria-pressed': 'false',
-      title: 'Focus (F): the world only moves while you move',
-    });
-    const label = el('span', 'hud-focus-label');
-    label.textContent = 'Focus';
-    const meter = el('span', 'hud-focus-meter', { 'aria-hidden': 'true' });
-    this.focusFill = el('span', 'hud-focus-fill');
-    meter.append(this.focusFill);
-    this.focusButton.append(label, meter);
-    this.focusButton.addEventListener('click', () => actions.focus());
-    this.focusButton.addEventListener('pointerdown', (e) => e.stopPropagation());
-    buttons.append(this.bandageButton, this.reloadButton, this.crouchButton, this.focusButton);
+    this.endTurnButton = button('End turn', 'end-turn', 'End your turn (E)', () =>
+      actions.endTurn(),
+    );
+    this.endTurnButton.classList.add('hud-end-turn');
+    this.endTurnButton.hidden = true;
+    buttons.append(this.bandageButton, this.reloadButton, this.crouchButton, this.endTurnButton);
+
+    // ---- combat turn banner (GDD §3.2) ----
+    this.banner = el('div', 'hud-banner', { 'data-testid': 'turn-banner' });
+    this.bannerTitle = el('span', 'hud-banner-title');
+    this.bannerPips = el('span', 'hud-banner-pips', { 'data-testid': 'actions-left' });
+    this.bannerSub = el('div', 'hud-banner-sub');
+    const head = el('div', 'hud-banner-head');
+    head.append(this.bannerTitle, this.bannerPips);
+    this.moveBar = el('div', 'hud-move', { 'data-testid': 'move-bar' });
+    this.moveFill = el('div', 'hud-move-fill');
+    this.moveText = el('span', 'hud-move-text');
+    this.moveBar.append(this.moveFill, this.moveText);
+    this.banner.append(head, this.bannerSub, this.moveBar);
+    this.banner.hidden = true;
     this.fireButton = button('Fire', 'fire', 'Fire at the target (click it again)', () =>
       actions.fire(),
     );
@@ -208,6 +225,7 @@ export class Hud {
       this.hurtFlash,
       this.alertLayer,
       this.overlay,
+      this.banner,
       this.hint,
       status,
       this.busyText,
@@ -222,12 +240,15 @@ export class Hud {
   update(v: HudView): void {
     const { state } = v;
     const p = state.player;
-    const f = state.clock.focus;
-    this.focusButton.classList.toggle('active', f.active);
-    this.focusButton.setAttribute('aria-pressed', String(f.active));
-    this.focusButton.dataset.meter = String(Math.round(f.meter));
-    this.focusFill.style.width = `${f.meter}%`;
-    this.vignette.classList.toggle('on', f.active);
+    const combat = state.clock.combat;
+    const myTurn = combat?.phase === 'player';
+    this.vignette.classList.toggle('on', !!combat);
+    this.vignette.classList.toggle('enemy', combat?.phase === 'enemy');
+    this.updateBanner(state);
+    this.endTurnButton.hidden = !myTurn;
+    const pips = (n: number) => (combat ? ` ${'●'.repeat(n)}` : '');
+    const cost = BALANCE.combat.cost;
+    const left = combat?.actionsLeft ?? 99;
     this.crouchButton.textContent = p.stance === 'crouch' ? 'Stand' : 'Crouch';
     this.hint.hidden = v.pointerLocked || !!v.target || state.tick > 60 * 20;
 
@@ -250,9 +271,17 @@ export class Hud {
     this.bloodEdge.style.opacity = String(
       Math.min(1, w.bleeding / BALANCE.wounds.maxBleeding) * 0.9,
     );
-    this.reloadButton.disabled = p.ammo >= weaponOf(p).magazine || p.spareMags === 0 || !!p.action;
-    this.bandageButton.textContent = `Bandage ${p.bandages}`;
-    this.bandageButton.disabled = w.bleeding === 0 || p.bandages === 0 || !!p.action;
+    const enemyTurn = combat?.phase === 'enemy';
+    this.reloadButton.textContent = `Reload${pips(cost.reload)}`;
+    this.reloadButton.disabled =
+      p.ammo >= weaponOf(p).magazine ||
+      p.spareMags === 0 ||
+      !!p.action ||
+      enemyTurn ||
+      left < cost.reload;
+    this.bandageButton.textContent = `Bandage ${p.bandages}${pips(cost.bandage)}`;
+    this.bandageButton.disabled =
+      w.bleeding === 0 || p.bandages === 0 || !!p.action || enemyTurn || left < cost.bandage;
     this.busyText.textContent =
       p.action?.kind === 'reload' ? 'Reloading…' : p.action?.kind === 'bandage' ? 'Bandaging…' : '';
 
@@ -263,12 +292,16 @@ export class Hud {
     if (t) {
       const chance = t.chances[t.choice];
       this.fireButton.textContent = t.blocked ? t.blocked : `Fire ${chance}%`;
-      this.fireButton.disabled = !!t.blocked || !!p.action || p.ammo === 0;
+      const shotCost = t.choice === 'snap' ? cost.snap : cost.aimed;
+      this.fireButton.disabled =
+        !!t.blocked || !!p.action || p.ammo === 0 || enemyTurn || left < shotCost;
       for (const c of CHOICES) {
         const b = this.chipButtons.get(c.key)!;
         const pct = t.chances[c.key];
-        b.textContent = pct === null ? c.label : `${c.label} ${pct}%`;
+        const chipCost = c.key === 'snap' ? cost.snap : cost.aimed;
+        b.textContent = (pct === null ? c.label : `${c.label} ${pct}%`) + pips(chipCost);
         b.classList.toggle('active', t.choice === c.key);
+        b.classList.toggle('too-dear', !!combat && left < chipCost);
       }
       if (t.box) {
         const { x, top, bottom, width } = t.box;
@@ -323,6 +356,35 @@ export class Hud {
       this.stickBase.style.left = `${s.origin.x - STICK_RADIUS_PX}px`;
       this.stickBase.style.top = `${s.origin.y - STICK_RADIUS_PX}px`;
       this.stickKnob.style.transform = `translate(calc(-50% + ${s.knob.x - s.origin.x}px), calc(-50% + ${s.knob.y - s.origin.y}px))`;
+    }
+  }
+
+  /** GDD §3.2: whose turn it is, the actions left, and the move under way. */
+  private updateBanner(state: SimState): void {
+    const combat = state.clock.combat;
+    this.banner.hidden = !combat;
+    if (!combat) return;
+    const mine = combat.phase === 'player';
+    this.banner.classList.toggle('enemy', !mine);
+    this.banner.dataset.phase = combat.phase;
+    this.bannerTitle.textContent = mine ? 'Your turn' : 'Enemy turn';
+    const total = BALANCE.combat.actionsPerTurn;
+    this.bannerPips.textContent = mine
+      ? '●'.repeat(Math.max(0, combat.actionsLeft)) +
+        '○'.repeat(Math.max(0, total - combat.actionsLeft))
+      : '';
+    this.bannerPips.dataset.value = String(combat.actionsLeft);
+    this.bannerSub.textContent = mine
+      ? `Turn ${combat.turn}`
+      : combat.actor
+        ? `${enemyName(state, combat.actor)} acts`
+        : '';
+    const moving = mine && combat.moveLeft !== null;
+    this.moveBar.hidden = !moving;
+    if (moving) {
+      const left = combat.moveLeft ?? 0;
+      this.moveFill.style.width = `${(left / BALANCE.combat.moveMetres) * 100}%`;
+      this.moveText.textContent = left > 0 ? `Move: ${left.toFixed(1)} m left` : 'Move used';
     }
   }
 

@@ -6,7 +6,7 @@ Humans: see [README.md](README.md). Keep this file short — link to docs instea
 ## What this project is
 
 A first-person tactical game in the browser, on phones and desktops: you play one soldier in a realistic 3D world.
-It runs in real time with a **focus mode** in which the world only moves while you move.
+Exploring runs in real time; **combat goes turn by turn** (your turn with two actions while the world waits, then each enemy acts once).
 It continues the ideas of [patst/round-based-game](https://github.com/patst/round-based-game), in a new direction.
 Stack: TypeScript, Vite, three.js, Vitest, Playwright (ADR-0002, ADR-0005).
 
@@ -25,7 +25,7 @@ Stack: TypeScript, Vite, three.js, Vitest, Playwright (ADR-0002, ADR-0005).
 ## Rules that are not obvious from the code
 
 1. **The simulation core stays pure.** `src/core/` holds the rules and imports nothing from three.js, the DOM, timers or `Math.random`. It advances only in fixed ticks: `stepSim(state, input)`. ESLint enforces this. Details: `src/core/AGENTS.md`.
-2. **Two clocks.** The player moves in real time; enemies, projectiles and effects use world time, which focus mode slows or stops (GDD §3.2).
+2. **Real time, then turns.** Outside combat everything runs in real time; in combat the world waits in the player's turn and enemies act one by one in theirs (GDD §3.2).
 3. **The renderer only reads state.** It interpolates between ticks and never changes state.
 4. **Design before code.** A gameplay change that is not in `docs/design/game-design.md` goes there first (skill: `update-game-design`). Code references the GDD section (e.g. `// GDD §4.1`). Tunable numbers live in `src/core/balance.ts`.
 5. **A decision that is hard to reverse gets an ADR** (skill: `new-adr`). Do not edit an accepted ADR. Supersede it with a new one.
