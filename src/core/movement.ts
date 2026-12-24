@@ -51,7 +51,7 @@ export function look(player: PlayerState, dYaw: number, dPitch: number): PlayerS
  * Moves the player for one step (GDD §4.1). Input is relative to the heading; diagonal input
  * is not faster. Obstacles and the world bounds push the player's circle out, so they slide
  * along walls instead of sticking.
- * @returns the new player and the fraction 0..1 of run speed actually used (for focus, §3.2).
+ * @returns the new player and the fraction 0..1 of run speed actually used (for footsteps, §4b).
  */
 export function walk<F extends Walker>(
   player: F,

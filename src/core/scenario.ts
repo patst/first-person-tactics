@@ -120,7 +120,7 @@ export function createMission(name: MissionName, seed: number): SimState {
     },
     enemies: Object.fromEntries(enemies.map((e) => [e.id, e])),
     enemyOrder: enemies.map((e) => e.id),
-    clock: { worldTime: 0, focus: { active: false, meter: BALANCE.focus.max } },
+    clock: { worldTime: 0, combat: null },
     mission: {
       name,
       objective: name === 'range' ? { x: 0, z: -16 } : { x: -9, z: -7.3 },

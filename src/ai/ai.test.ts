@@ -102,11 +102,20 @@ describe('fighting (GDD §4b)', () => {
     expect(spot!.z).toBeLessThan(-6.6); // on the far side from the player
   });
 
-  it('shoots back, and its first shot starts focus mode (GDD §3.2)', () => {
-    const { s, events } = tick(setup(open), seconds(6));
-    expect(events.some((e) => e.type === 'shot' && e.shooterId === 'e1')).toBe(true);
-    expect(events).toContainEqual({ type: 'autoFocus' });
-    expect(s.clock.focus.active).toBe(true);
+  it('spotting the player starts combat; in its turn it shoots (GDD §3.2)', () => {
+    const { s, events } = tick(setup(open), seconds(3));
+    expect(events).toContainEqual({ type: 'combatStarted' });
+    expect(s.clock.combat?.phase).toBe('player');
+    // The player passes; the enemy gets its slot and fires once.
+    let x = stepSim(s, { ...NO_INPUT, endTurn: true }, simpleBrain);
+    const shots = [];
+    for (let i = 0; i < seconds(3) && x.clock.combat?.phase !== 'player'; i++) {
+      x = stepSim(x, NO_INPUT, simpleBrain);
+      shots.push(...x.events.filter((e) => e.type === 'shot'));
+    }
+    expect(shots).toHaveLength(1);
+    expect(shots[0]).toMatchObject({ shooterId: 'e1', targetId: 'player' });
+    expect(x.clock.combat).toMatchObject({ phase: 'player', turn: 2 });
   });
 
   it('a patrol walks its route', () => {
@@ -130,10 +139,12 @@ describe('under fire', () => {
     let s = setup(open, 0); // facing away from the player
     s = stepSim(
       s,
-      { ...NO_INPUT, fire: { targetId: 'e1', aimed: false, part: 'torso' } },
+      { ...NO_INPUT, fire: { targetId: 'e1', aimed: true, part: 'legs' } },
       simpleBrain,
     );
-    const { s: after } = tick(s, seconds(2));
+    // The aimed shot used the whole turn; in the enemy turn it knows it is under fire.
+    expect(s.clock.combat?.phase).toBe('enemy');
+    const { s: after } = tick(s, 1);
     expect(after.enemies.e1!.mind.mode).toBe('fight');
   });
 });

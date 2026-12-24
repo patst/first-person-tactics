@@ -2,7 +2,7 @@
 
 ```
 src/
-  core/     pure simulation: types, fixed ticks, movement, focus clock, sight and cover,
+  core/     pure simulation: types, fixed ticks, movement, combat turns, sight and cover,
             combat, wounds, missions (ADR-0003)
   ai/       enemy brains: perception, path finding, behaviour states (GDD §4b)
   render/   three.js view: camera, lighting, meshes; reads state only (ADR-0002)
@@ -35,4 +35,4 @@ The core cannot import `ai/`, so `stepSim` takes an `EnemyBrain`: a pure functio
 
 ## Time (GDD §3.2)
 
-`stepClock` returns the world time that passed in a tick: the real tick outside focus; in focus, the tick times the player's activity (0 standing still, 1 running) plus a slice per action. Everything that is not the player advances by world time.
+Outside combat every tick is real time for everyone. `clock.combat` is set once an enemy fights or the player fires, and `stepSim` then runs one of two phases. In the player's turn world time stands still: the player walks (up to the move budget), and actions resolve at once and cost action points. In the enemy turn the fighting enemies act one by one, each in a short slot of world time, while enemies who are not fighting go on with their patrol or search. Shots the player fires in their turn are queued in `combat.heard` and delivered at the start of the enemy turn. When no enemy is fighting after an enemy turn, combat ends and real time resumes.

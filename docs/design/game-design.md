@@ -11,7 +11,7 @@ This game starts a new direction after the isometric squad game [patst/round-bas
 
 ### 1.1 Pillars
 
-1. **Tension, not reflexes.** Real time while you explore; in a fight you can slow the world down to think (focus mode, §3.2).
+1. **Tension, not reflexes.** Real time while you explore; a fight goes turn by turn, so you have time to think (§3.2).
 2. **Being one person counts.** Sight, sound, cover and wounds are physical: what you see is what you know.
 3. **Plays everywhere.** Every action works with touch alone, without hover or right-click.
 
@@ -26,14 +26,16 @@ This game starts a new direction after the isometric squad game [patst/round-bas
 
 - [Proposed] The simulation runs in fixed ticks of 1/60 s and is deterministic: the same start and the same inputs give the same result (ADR-0003). The renderer interpolates between ticks.
 
-### 3.2 Focus mode
+### 3.2 Combat turns
 
-- [Decided] **Real time with a focus mode** (Q1, Q1b): exploring and sneaking run in real time. In focus, the world's time only passes while you move or act. Standing still is a full pause, for aiming and planning. A **focus meter** limits it so it stays tense.
-- [Proposed] Your own body moves at normal speed in focus; enemies, projectiles and effects run on world time. World time passes in proportion to your speed (running = real time, walking ≈ half).
-- [Proposed] Actions take world time: Snap shot 0.25 s, Aimed shot 0.6 s, reload 2 s, bandage 3 s. In focus, starting an action lets its whole duration pass at once, so the world moves on by exactly that much. You can't walk while bandaging. An action that was already under way when focus started (a reload begun in real time) keeps world time running until it is done.
-- [Proposed] The meter holds 100 and drains 12 per real second while focus is on, so about 8 s of real thinking time. It refills 5 per second while focus is off. Focus needs at least 20 to start, and ends by itself when the meter is empty.
-- [Decided] Focus **starts by itself** when an enemy first shoots at you, if the meter allows (Q9). [Proposed] Being spotted at close range (under 8 m) also starts it. You can always switch it off.
-- [Decided] **Looking around is free** in focus: turning your head never lets world time pass (Q10).
+- [Decided] **Exploring is real time, combat is turns** (Q18, replaces focus mode from Q1b, Q9 and Q10). Combat feels clearly turn by turn: your turn, then the enemies' turn.
+- [Decided] Combat **starts** when an enemy spots you (its "!" appears) or when you fire. It **ends** when no enemy is fighting any more: all are down, or all have lost you and gone searching. Then real time resumes (Q22).
+- [Decided] **Your turn** (Q19, Q20): the world is frozen, and you have **2 actions**. Snap shot 1, Aimed shot 2, move up to 4 m 1, reload 1, bandage 2. Looking around is always free. The turn ends when both actions are used, or with **End turn**.
+- [Decided] **Moving** (Q21): you walk as usual while the world stays frozen; a bar shows the metres left of the 4 m. The action is used once you have walked more than 0.5 m and stop, or when the 4 m run out. A second move uses the second action.
+- [Decided] **Enemy turn** (Q19): every enemy in the fight takes one action, one after another: a shot, or a short run to cover. Each is shown with a label ("Guard 2 fires"). [Proposed] An enemy's slot lasts until its shot has landed, at most 1.2 s; enemies that are not fighting (patrolling, searching) move on during the whole enemy turn.
+- [Proposed] Bleeding in combat costs 1 HP per bleeding wound at the end of each enemy turn (in real time: every 3 s, §4.4).
+- [Proposed] If combat starts while you reload or bandage in real time, that action finishes at once, for free. Combat starts with your turn.
+- [Decided] There is no Focus button and no meter any more (Q23).
 
 ## 4. The soldier
 
@@ -45,9 +47,9 @@ This game starts a new direction after the isometric squad game [patst/round-bas
 
 ### 4.2 Controls
 
-- [Decided] **Phone:** twin sticks plus tap actions (Q8). The left thumb is a move stick (it appears where the thumb lands), dragging on the right half looks around, and buttons crouch, fire and switch focus. In focus mode, tapping an enemy aims at it.
-- [Proposed] **Desktop:** click to capture the mouse (pointer lock) and look; W A S D to move, Shift to run, C to crouch, F for focus, Esc frees the mouse. A click on the enemy under the crosshair selects it, a second click fires; keys 1–5 choose Snap / Head / Torso / Arms / Legs, R reloads, B bandages.
-- [Proposed] **Phone:** a short tap (under 0.3 s, under 12 px of travel) anywhere picks the enemy under the finger; a tap on empty ground clears the target. Buttons: Fire, Reload, Bandage, Crouch, Focus.
+- [Decided] **Phone:** twin sticks plus tap actions (Q8). The left thumb is a move stick (it appears where the thumb lands), dragging on the right half looks around, and buttons crouch and fire. Tapping an enemy aims at it. (The focus button went with Q23.)
+- [Proposed] **Desktop:** click to capture the mouse (pointer lock) and look; W A S D to move, Shift to run, C to crouch, E or Enter ends your turn in combat, Esc frees the mouse. A click on the enemy under the crosshair selects it, a second click fires; keys 1–5 choose Snap / Head / Torso / Arms / Legs, R reloads, B bandages.
+- [Proposed] **Phone:** a short tap (under 0.3 s, under 12 px of travel) anywhere picks the enemy under the finger; a tap on empty ground clears the target. Buttons: Fire, Reload, Bandage, Crouch, and End turn in combat.
 - [Proposed] A move stick pushed to its rim runs.
 
 ### 4.3 Shooting
@@ -58,12 +60,12 @@ This game starts a new direction after the isometric squad game [patst/round-bas
 - [Proposed] Hit chance (from the old game): 30 + marksmanship × 0.5 + weapon accuracy; Aimed +30; body part head −25, arms −15, legs −10; −2 per metre beyond the effective range (25 m), no shot beyond 80 m; target in half cover −20, full cover −40; crouched target −10; shooter moving −15; each arm wound −15 (two at most). Clamped to 5–95 %. A Snap shot lands on a random part: torso 60 %, legs 20 %, arms 12 %, head 8 %.
 - [Proposed] Cover is physical: three points on the target (legs, torso, head) are tested against the shooter's eye. One blocked is half cover, two full cover, three means no line of sight.
 - [Proposed] Damage: carbine 10–16, rifle 9–14, times the part (head 1.5, torso 1, arms and legs 0.75). A crit (5 %, head +10 %) does 1.5 times. Player 40 HP, enemies 30 HP.
-- [Proposed] Without Action Points, shots cost time: a Snap shot lets 0.25 s of world time pass in focus, an Aimed shot 0.6 s. In real time, an Aimed shot takes that long to fire. Magazines hold 20; a reload uses a spare magazine (the player carries 3).
+- [Decided] In combat a Snap shot costs 1 of your 2 actions, an Aimed shot both (§3.2). [Proposed] In real time (before combat starts) a shot takes 0.25 s or 0.6 s, a reload 2 s and a bandage 3 s, and you can't walk while bandaging. In combat your actions happen at once. The chips show what a shot costs (● or ●●). Magazines hold 20; a reload uses a spare magazine (the player carries 3).
 
 ### 4.4 Wounds
 
 - [Decided] **Body parts with effects** (Q12), for you and enemies: hits land on head, torso, arms or legs, can cause bleeding, and bandages stop it (as in the old game). Wounds also have effects you feel.
-- [Proposed] Each leg wound slows you by 15 % (45 % at most); each arm wound lowers your hit chance by 15 (two count); bleeding darkens the screen edges, and a hit flashes red. Every hit adds one bleeding wound (a crit two, three at most); each bleeding wound costs 1 HP every 3 s of world time. A bandage (the player carries 2) stops all bleeding. At 0 HP a fighter is down.
+- [Proposed] Each leg wound slows you by 15 % (45 % at most); each arm wound lowers your hit chance by 15 (two count); bleeding darkens the screen edges, and a hit flashes red. Every hit adds one bleeding wound (a crit two, three at most); each bleeding wound costs 1 HP every 3 s in real time, and 1 HP per enemy turn in combat (§3.2). A bandage (the player carries 2) stops all bleeding. At 0 HP a fighter is down.
 
 ## 4b. Enemies
 
@@ -89,7 +91,7 @@ This game starts a new direction after the isometric squad game [patst/round-bas
 
 ## 6. Milestones
 
-See [docs/milestones/](../milestones/). M0 is the grey-box test yard: moving, looking, crouching and focus mode.
+See [docs/milestones/](../milestones/). M0 is the grey-box test yard; M1 the first fight; combat turns replaced focus mode after M1.
 
 ## 9. Decision log
 
@@ -98,4 +100,5 @@ See [docs/milestones/](../milestones/). M0 is the grey-box test yard: moving, lo
 | 2026-12-24 | New direction: one soldier in first person in a realistic 3D world, in a new repository                        | §1, Q7        |
 | 2026-12-24 | Real time with a focus mode (the world moves only when you move), limited by a meter                           | §3.2, Q1, Q1b |
 | 2026-12-24 | Free movement; solo; modern setting; desktop near-photoreal with phones scaled; free assets first; twin sticks | §2–§5, Q2–Q8  |
+| 2026-12-24 | Combat goes turn by turn (2 actions, then each enemy acts once); focus mode and its meter removed              | §3.2, Q18–Q23 |
 | 2026-12-24 | M1 as built: shot chips instead of markers on the figure; enemy numbers; checkpoint in the browser             | §4.3–§4c      |

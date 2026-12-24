@@ -3,12 +3,12 @@ import { NO_INPUT, type BodyPart, type TickInput } from '../core';
 /**
  * Collects player input between ticks (GDD §4.2) and hands it out as one `TickInput` per tick.
  * - Desktop: click the view to capture the mouse (pointer lock), W A S D to move, Shift to run,
- *   C to crouch, F for focus, Esc frees the mouse.
+ *   C to crouch, E or Enter ends the turn in combat, Esc frees the mouse.
  *   With the mouse captured, a click picks the enemy under the crosshair (a second click on it
  *   fires); keys 1–5 choose Snap / Head / Torso / Arms / Legs, R reloads, B bandages.
  * - Touch: the left half of the screen is a move stick that appears under the thumb; dragging
  *   on the right half looks around. A short tap anywhere picks what is under the finger.
- *   Buttons in the HUD crouch, switch focus, fire, reload and bandage.
+ *   Buttons in the HUD crouch, fire, reload, bandage and end the turn.
  */
 export type ShotKey = 'snap' | BodyPart;
 
@@ -43,7 +43,7 @@ export class InputCollector {
   private lookYaw = 0;
   private lookPitch = 0;
   private crouch = false;
-  private focus = false;
+  private endTurn = false;
   private fire: TickInput['fire'] = null;
   private reload = false;
   private bandage = false;
@@ -62,7 +62,7 @@ export class InputCollector {
       if (e.repeat) return;
       const k = e.key.toLowerCase();
       if (k === 'c') this.crouch = true;
-      else if (k === 'f') this.focus = true;
+      else if (k === 'e' || k === 'enter') this.endTurn = true;
       else if (k === 'r') this.reload = true;
       else if (k === 'b') this.bandage = true;
       else if (SHOT_KEYS[k]) handlers.onShotKey(SHOT_KEYS[k]);
@@ -93,8 +93,8 @@ export class InputCollector {
     this.crouch = true;
   }
 
-  pressFocus(): void {
-    this.focus = true;
+  pressEndTurn(): void {
+    this.endTurn = true;
   }
 
   pressFire(fire: NonNullable<TickInput['fire']>): void {
@@ -132,13 +132,13 @@ export class InputCollector {
       lookYaw: this.lookYaw,
       lookPitch: this.lookPitch,
       toggleCrouch: this.crouch,
-      toggleFocus: this.focus,
+      endTurn: this.endTurn,
       fire: this.fire,
       reload: this.reload,
       bandage: this.bandage,
     };
     this.lookYaw = this.lookPitch = 0;
-    this.crouch = this.focus = this.reload = this.bandage = false;
+    this.crouch = this.endTurn = this.reload = this.bandage = false;
     this.fire = null;
     return input;
   }

@@ -28,7 +28,13 @@ export function applyHit<F extends Fighter>(
 
 /** GDD §4.4: each bleeding wound costs HP every interval of world time. */
 export function bleed<F extends Fighter>(f: F, now: number): { fighter: F; lost: number } {
-  if (f.downed || f.wounds.bleeding === 0 || now < f.nextBleedAt) return { fighter: f, lost: 0 };
+  if (now < f.nextBleedAt) return { fighter: f, lost: 0 };
+  return bleedOnce(f, now);
+}
+
+/** One round of bleeding, whatever the time (combat, GDD §3.2). */
+export function bleedOnce<F extends Fighter>(f: F, now: number): { fighter: F; lost: number } {
+  if (f.downed || f.wounds.bleeding === 0) return { fighter: f, lost: 0 };
   const w = BALANCE.wounds;
   const lost = Math.min(f.hp, f.wounds.bleeding * w.bleedHp);
   const hp = f.hp - lost;

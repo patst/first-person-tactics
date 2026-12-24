@@ -1,10 +1,11 @@
 import { BALANCE } from './balance';
 import { resolveShot, weaponOf } from './combat';
-import { startFocus, stepClock, toggleFocus } from './clock';
 import { look, moveAlong, walk } from './movement';
 import { distance } from './sight';
 import type {
+  Action,
   ClockState,
+  CombatState,
   Enemy,
   EnemyMind,
   Fighter,
@@ -17,18 +18,23 @@ import type {
   TickInput,
   Vec2,
 } from './types';
-import { applyHit, bandaged, bleed } from './wounds';
+import { applyHit, bandaged, bleed, bleedOnce } from './wounds';
 
 /**
  * The simulation advances in fixed ticks (GDD §3.1, ADR-0003): the same start state, the same
  * inputs and the same brain always give the same result.
  *
- * Order in a tick: the player looks, moves and may start an action (real time); the clock works
- * out how much world time passes (focus, §3.2); the world then runs in sub-steps of at most one
- * tick: enemies think and move, actions that are due resolve, wounds bleed. Last, the mission.
+ * Two modes (GDD §3.2):
+ * - **Real time** while exploring: the player looks, moves and may start an action; then the
+ *   world runs one tick: enemies think and move, actions that are due resolve, wounds bleed.
+ * - **Combat turns**, from when an enemy spots the player or the player fires until no enemy
+ *   fights any more. In the player's turn the world is frozen; the player has two actions and
+ *   they happen at once. In the enemy turn each fighting enemy gets one slot, one after another,
+ *   played out in world time.
+ * Last in every tick, the mission is checked.
  */
 
-/** What an enemy wants to do this sub-step. Decided in src/ai, applied here. */
+/** What an enemy wants to do this tick. Decided in src/ai, applied here. */
 export interface EnemyIntent {
   mind: EnemyMind;
   /** Ground direction, length 0..1 (fraction of the speed). */
@@ -63,15 +69,18 @@ interface Tick {
   events: SimEvent[];
   noises: Noise[];
   now: number;
+  /** The acting enemy's shot landed this tick. */
+  actorShot: boolean;
 }
+
+type RejectReason = Extract<SimEvent, { type: 'rejected' }>['reason'];
 
 export function stepSim(
   state: SimState,
   input: TickInput,
   brain: EnemyBrain = idleBrain,
 ): SimState {
-  const dt = BALANCE.tickSeconds;
-  let player = look(state.player, input.lookYaw, input.lookPitch);
+  const player = look(state.player, input.lookYaw, input.lookPitch);
   if (state.mission.status !== 'playing') {
     return { ...state, tick: state.tick + 1, player, events: [], noises: [] };
   }
@@ -84,51 +93,280 @@ export function stepSim(
     events: [],
     noises: [],
     now: state.clock.worldTime,
+    actorShot: false,
   };
 
-  // ---- the player, in real time ----
-  player = t.player;
-  const bandaging = player.action?.kind === 'bandage';
-  if (input.toggleCrouch && !bandaging) {
-    player = { ...player, stance: player.stance === 'stand' ? 'crouch' : 'stand' };
+  // Firing at an enemy starts combat (GDD §3.2, Q22); the shot is then the first action.
+  if (!t.clock.combat && input.fire && !t.player.downed) {
+    const why = t.player.action ? 'busy' : cannotFire(t, input.fire.targetId);
+    if (why) reject(t, why);
+    else startCombat(t);
   }
+
+  const combat = t.clock.combat;
+  if (!combat) realTimeTick(t, input, brain);
+  else if (combat.phase === 'player') playerTurnTick(t, input, combat);
+  else enemyTurnTick(t, brain, combat);
+
+  return finishTick(t);
+}
+
+// ---------------------------------------------------------------- real time
+
+function realTimeTick(t: Tick, input: TickInput, brain: EnemyBrain): void {
+  const dt = BALANCE.tickSeconds;
+  let p = t.player;
+  const bandaging = p.action?.kind === 'bandage';
+  if (input.toggleCrouch && !bandaging) p = toggleStance(p);
   let activity = 0;
   if (!bandaging) {
-    const moved = walk(player, input, dt, state.world);
-    player = moved.player;
+    const moved = walk(p, input, dt, t.state.world);
+    p = moved.player;
     activity = moved.activity;
   }
-  player = { ...player, moving: activity > 0.1 };
-  if (activity > 0.1 && player.stance === 'stand') {
-    // GDD §4b: footsteps; crouched walking is silent.
-    t.noises.push({
-      at: player.pos,
-      radius: input.run ? BALANCE.noise.run : BALANCE.noise.walk,
-      kind: 'steps',
-    });
+  t.player = { ...p, moving: activity > 0.1 };
+  footsteps(t, activity, input.run);
+  startRealTimeAction(t, input);
+
+  t.now = t.state.clock.worldTime + dt;
+  stepEnemies(t, brain, dt, () => true);
+  resolveActions(t);
+  bleedAll(t);
+  t.clock = { ...t.clock, worldTime: t.now };
+
+  // GDD §3.2 (Q22): an enemy that spots the player starts combat.
+  if (t.state.enemyOrder.some((id) => isFighting(t.enemies[id]!))) startCombat(t);
+}
+
+/** Starts a reload or bandage in real time (a shot starts combat instead). */
+function startRealTimeAction(t: Tick, input: TickInput): void {
+  const p = t.player;
+  const want = input.reload ? 'reload' : input.bandage ? 'bandage' : null;
+  if (!want || p.downed) return;
+  if (p.action) return reject(t, 'busy');
+  const why = want === 'reload' ? cannotReload(p) : cannotBandage(p);
+  if (why) return reject(t, why);
+  const seconds = BALANCE.actions[want];
+  t.player = { ...p, action: { kind: want, endsAt: t.now + seconds } };
+}
+
+// ---------------------------------------------------------------- combat
+
+function startCombat(t: Tick): void {
+  // GDD §3.2: what the player was doing in real time finishes at once.
+  if (t.player.action) t.player = finishAction(t, t.player);
+  t.clock = {
+    ...t.clock,
+    combat: {
+      turn: 1,
+      phase: 'player',
+      actionsLeft: BALANCE.combat.actionsPerTurn,
+      moveLeft: null,
+      moved: 0,
+      queue: null,
+      actor: null,
+      actorUntil: 0,
+      actorFired: false,
+      heard: [],
+    },
+  };
+  t.events.push({ type: 'combatStarted' }, { type: 'turn', phase: 'player', turn: 1 });
+}
+
+/** GDD §3.2: the player's turn. The world is frozen; actions happen at once. */
+function playerTurnTick(t: Tick, input: TickInput, combat: CombatState): void {
+  const c = BALANCE.combat;
+  let cs: CombatState = { ...combat };
+  let p = t.player;
+  if (input.toggleCrouch) p = toggleStance(p);
+
+  // A move: walk as usual within the budget (Q21).
+  const pushing = input.forward !== 0 || input.strafe !== 0;
+  if (cs.moveLeft === 0 && !pushing) cs.moveLeft = null; // budget used up, stick released
+  let activity = 0;
+  if (pushing && cs.moveLeft !== 0 && (cs.moveLeft !== null || cs.actionsLeft >= c.cost.move)) {
+    const left = cs.moveLeft ?? c.moveMetres;
+    let moved = walk(p, input, BALANCE.tickSeconds, t.state.world);
+    let d = distance(p.pos, moved.player.pos);
+    if (d > left) {
+      moved = walk(p, input, (BALANCE.tickSeconds * left) / d, t.state.world);
+      d = distance(p.pos, moved.player.pos);
+    }
+    if (d > 0) {
+      p = moved.player;
+      activity = moved.activity;
+      cs.moved = (cs.moveLeft === null ? 0 : cs.moved) + d;
+      cs.moveLeft = Math.max(0, left - d);
+      if (cs.moveLeft <= 1e-6) {
+        cs.moveLeft = 0;
+        cs.actionsLeft -= c.cost.move;
+      }
+    }
+  } else if (!pushing && cs.moveLeft !== null && cs.moveLeft > 0) {
+    cs = endMove(cs);
   }
-  t.player = player;
-  const actionSeconds = startPlayerAction(t, input);
+  t.player = { ...p, moving: activity > 0.1 };
+  footsteps(t, activity, input.run, cs);
 
-  // ---- the clock (GDD §3.2) ----
-  if (input.toggleFocus) t.clock = toggleFocus(t.clock);
-  // An action already under way (started before focus) counts as acting: world time runs.
-  const busy = actionSeconds === 0 && state.player.action !== null && t.player.action !== null;
-  const { clock, worldDt } = stepClock(t.clock, dt, busy ? 1 : activity, actionSeconds);
-  t.clock = clock;
+  // Shots, reload, bandage (Q20).
+  const want = input.fire ? 'fire' : input.reload ? 'reload' : input.bandage ? 'bandage' : null;
+  if (want && !t.player.downed) {
+    if (cs.moveLeft !== null && cs.moveLeft > 0) cs = endMove(cs);
+    const cost =
+      want === 'fire'
+        ? input.fire!.aimed
+          ? c.cost.aimed
+          : c.cost.snap
+        : want === 'reload'
+          ? c.cost.reload
+          : c.cost.bandage;
+    const why =
+      want === 'fire'
+        ? cannotFire(t, input.fire!.targetId)
+        : want === 'reload'
+          ? cannotReload(t.player)
+          : cannotBandage(t.player);
+    if (why) reject(t, why);
+    else if (cs.actionsLeft < cost) reject(t, 'noActions');
+    else {
+      const action: Action =
+        want === 'fire'
+          ? { kind: 'shoot', ...input.fire!, endsAt: t.now }
+          : { kind: want, endsAt: t.now };
+      const before = t.noises.length;
+      t.player = finishAction(t, { ...t.player, action });
+      cs.actionsLeft -= cost;
+      cs.heard = [...cs.heard, ...t.noises.slice(before)];
+    }
+  }
 
-  // ---- the world, in sub-steps of world time ----
-  const steps = worldDt > 0 ? Math.ceil(worldDt / dt - 1e-9) : 0;
-  const sub = steps > 0 ? worldDt / steps : 0;
-  for (let i = 0; i < steps; i++) {
-    t.now = state.clock.worldTime + sub * (i + 1);
-    stepEnemies(t, brain, sub);
+  const done = cs.actionsLeft <= 0 && (cs.moveLeft === null || cs.moveLeft === 0);
+  if ((input.endTurn || done) && !t.player.downed) {
+    if (cs.moveLeft !== null && cs.moveLeft > 0) cs = endMove(cs);
+    cs = {
+      ...cs,
+      phase: 'enemy',
+      moveLeft: null,
+      moved: 0,
+      queue: null,
+      actor: null,
+    };
+    t.events.push({ type: 'turn', phase: 'enemy', turn: cs.turn });
+  }
+  t.clock = { ...t.clock, combat: cs };
+}
+
+/** A move under way stops: it costs an action if it went far enough (Q21). */
+function endMove(cs: CombatState): CombatState {
+  const c = BALANCE.combat;
+  const counts = cs.moved >= c.minMoveMetres;
+  return {
+    ...cs,
+    moveLeft: null,
+    moved: 0,
+    actionsLeft: counts ? cs.actionsLeft - c.cost.move : cs.actionsLeft,
+  };
+}
+
+/** GDD §3.2 (Q19): the enemy turn. Each fighting enemy acts once, one after another. */
+function enemyTurnTick(t: Tick, brain: EnemyBrain, combat: CombatState): void {
+  const c = BALANCE.combat;
+  const dt = BALANCE.tickSeconds;
+  const cs: CombatState = { ...combat };
+  if (cs.queue === null) {
+    // The turn begins: the enemies take in what the player did (shots heard, being shot at),
+    // without moving yet, and then everyone who fights gets a slot.
+    t.noises.push(...cs.heard);
+    cs.heard = [];
+    alertPass(t, brain);
+    cs.queue = t.state.enemyOrder.filter((id) => isFighting(t.enemies[id]!));
+  }
+  t.now = t.state.clock.worldTime + dt;
+
+  // Next actor.
+  while (!cs.actor && cs.queue.length > 0) {
+    const [id, ...rest] = cs.queue;
+    cs.queue = rest;
+    const e = t.enemies[id!]!;
+    if (!isFighting(e)) continue;
+    cs.actor = e.id;
+    cs.actorUntil = t.now + c.enemySlotMax;
+    cs.actorFired = false;
+    // It may fire straight away in its slot.
+    t.enemies[e.id] = { ...e, mind: { ...e.mind, nextShotAt: t.now } };
+    t.events.push({ type: 'enemyActs', enemyId: e.id });
+  }
+
+  if (cs.actor) {
+    const actor = cs.actor;
+    // The actor and everyone not in the fight (patrols, searchers) move; the others wait.
+    t.clock = { ...t.clock, combat: cs };
+    stepEnemies(t, brain, dt, (e) => e.id === actor || e.mind.mode !== 'fight');
+    if (t.enemies[actor]!.action?.kind === 'shoot') cs.actorFired = true;
     resolveActions(t);
-    bleedAll(t);
+    if (t.actorShot) cs.actorUntil = Math.min(cs.actorUntil, t.now + c.enemySlotAfterShot);
+    const a = t.enemies[actor]!;
+    if ((t.now >= cs.actorUntil - 1e-9 && !a.action) || a.downed) cs.actor = null;
+    t.clock = { ...t.clock, worldTime: t.now, combat: cs };
+    return;
   }
-  t.clock = { ...t.clock, worldTime: state.clock.worldTime + worldDt };
 
-  // ---- the mission (GDD §4c) ----
+  // Everyone has acted: wounds bleed once (GDD §4.4), then the player's turn or real time.
+  t.clock = { ...t.clock, worldTime: t.now };
+  bleedRound(t);
+  if (t.state.enemyOrder.some((id) => isFighting(t.enemies[id]!))) {
+    const turn = cs.turn + 1;
+    t.clock = {
+      ...t.clock,
+      combat: {
+        ...cs,
+        turn,
+        phase: 'player',
+        actionsLeft: c.actionsPerTurn,
+        moveLeft: null,
+        moved: 0,
+        queue: null,
+      },
+    };
+    t.events.push({ type: 'turn', phase: 'player', turn });
+  } else {
+    t.clock = { ...t.clock, combat: null };
+    // Real-time bleeding starts over from now.
+    t.player = { ...t.player, nextBleedAt: t.now + BALANCE.wounds.bleedInterval };
+    for (const id of t.state.enemyOrder) {
+      t.enemies[id] = { ...t.enemies[id]!, nextBleedAt: t.now + BALANCE.wounds.bleedInterval };
+    }
+    t.events.push({ type: 'combatEnded' });
+  }
+}
+
+/** Every enemy's brain sees the current noises once, with no time passing. */
+function alertPass(t: Tick, brain: EnemyBrain): void {
+  const snapshot: SimState = {
+    ...t.state,
+    player: t.player,
+    enemies: t.enemies,
+    clock: t.clock,
+    noises: t.noises,
+  };
+  for (const id of t.state.enemyOrder) {
+    const e = t.enemies[id]!;
+    if (e.downed) continue;
+    const mind = brain(snapshot, e, 0).mind;
+    if (e.mind.mode !== 'fight' && mind.mode === 'fight')
+      t.events.push({ type: 'spotted', enemyId: id });
+    t.enemies[id] = { ...e, mind };
+  }
+}
+
+function isFighting(e: Enemy): boolean {
+  return !e.downed && e.mind.mode === 'fight';
+}
+
+// ---------------------------------------------------------------- shared
+
+function finishTick(t: Tick): SimState {
+  const state = t.state;
   let mission = state.mission;
   const p = t.player;
   if (!mission.hasIntel && distance(p.pos, mission.objective) <= BALANCE.mission.pickupRadius) {
@@ -150,7 +388,6 @@ export function stepSim(
     mission = { ...mission, status: 'lost' };
     t.events.push({ type: 'lost' });
   }
-
   return {
     ...state,
     tick: state.tick + 1,
@@ -164,42 +401,50 @@ export function stepSim(
   };
 }
 
-/** Starts a shot, reload or bandage; returns its duration (world seconds) or 0. */
-function startPlayerAction(t: Tick, input: TickInput): number {
-  const p = t.player;
-  const a = BALANCE.actions;
-  const want = input.fire ? 'fire' : input.reload ? 'reload' : input.bandage ? 'bandage' : null;
-  if (!want || p.downed) return 0;
-  const reject = (reason: Extract<SimEvent, { type: 'rejected' }>['reason']) => {
-    t.events.push({ type: 'rejected', reason });
-    return 0;
-  };
-  if (p.action) return reject('busy');
-  let seconds: number;
-  if (want === 'fire' && input.fire) {
-    const target = t.enemies[input.fire.targetId];
-    if (!target || target.downed) return reject('noTarget');
-    if (p.ammo <= 0) return reject('noAmmo');
-    seconds = input.fire.aimed ? a.aimed : a.snap;
-    t.player = { ...p, action: { kind: 'shoot', ...input.fire, endsAt: t.now + seconds } };
-  } else if (want === 'reload') {
-    if (p.ammo >= weaponOf(p).magazine || p.spareMags <= 0)
-      return reject(p.spareMags <= 0 ? 'noAmmo' : 'fullMag');
-    seconds = a.reload;
-    t.player = { ...p, action: { kind: 'reload', endsAt: t.now + seconds } };
-  } else {
-    if (p.wounds.bleeding === 0) return reject('notBleeding');
-    if (p.bandages <= 0) return reject('noBandage');
-    seconds = a.bandage;
-    t.player = { ...p, action: { kind: 'bandage', endsAt: t.now + seconds } };
-  }
-  return seconds;
+function toggleStance<F extends Fighter>(f: F): F {
+  return { ...f, stance: f.stance === 'stand' ? 'crouch' : 'stand' };
 }
 
-function stepEnemies(t: Tick, brain: EnemyBrain, dt: number): void {
+/** GDD §4b: footsteps; crouched walking is silent. In the player's turn they are heard later. */
+function footsteps(t: Tick, activity: number, run: boolean, cs?: CombatState): void {
+  if (activity <= 0.1 || t.player.stance !== 'stand') return;
+  const noise: Noise = {
+    at: t.player.pos,
+    radius: run ? BALANCE.noise.run : BALANCE.noise.walk,
+    kind: 'steps',
+  };
+  if (cs) cs.heard = [...cs.heard.filter((n) => n.kind !== 'steps'), noise];
+  else t.noises.push(noise);
+}
+
+function reject(t: Tick, reason: RejectReason): void {
+  t.events.push({ type: 'rejected', reason });
+}
+
+function cannotFire(t: Tick, targetId: string): RejectReason | null {
+  const target = t.enemies[targetId];
+  if (!target || target.downed) return 'noTarget';
+  if (t.player.ammo <= 0) return 'noAmmo';
+  return null;
+}
+
+function cannotReload(p: PlayerState): RejectReason | null {
+  if (p.spareMags <= 0) return 'noAmmo';
+  if (p.ammo >= weaponOf(p).magazine) return 'fullMag';
+  return null;
+}
+
+function cannotBandage(p: PlayerState): RejectReason | null {
+  if (p.wounds.bleeding === 0) return 'notBleeding';
+  if (p.bandages <= 0) return 'noBandage';
+  return null;
+}
+
+function stepEnemies(t: Tick, brain: EnemyBrain, dt: number, active: (e: Enemy) => boolean): void {
+  const inCombat = t.clock.combat !== null;
   for (const id of t.state.enemyOrder) {
     const e = t.enemies[id]!;
-    if (e.downed) continue;
+    if (e.downed || !active(e)) continue;
     const snapshot: SimState = {
       ...t.state,
       player: t.player,
@@ -212,8 +457,11 @@ function stepEnemies(t: Tick, brain: EnemyBrain, dt: number): void {
     let next: Enemy = { ...e, mind: intent.mind, yaw: intent.yaw, stance: intent.stance };
     const moved = moveAlong(next, intent.move, intent.run, dt, t.state.world);
     next = { ...moved.fighter, moving: moved.activity > 0.1 };
+    // In combat only the acting enemy may fire, once per slot (GDD §3.2).
+    const combat = t.clock.combat;
+    const mayFire = !combat || (combat.actor === id && !combat.actorFired);
     if (!next.action) {
-      if (intent.fire && next.ammo > 0 && !t.player.downed) {
+      if (intent.fire && mayFire && next.ammo > 0 && !t.player.downed) {
         next = {
           ...next,
           action: {
@@ -225,22 +473,15 @@ function stepEnemies(t: Tick, brain: EnemyBrain, dt: number): void {
           },
         };
       } else if (next.ammo === 0 && next.spareMags > 0) {
-        next = { ...next, action: { kind: 'reload', endsAt: t.now + BALANCE.actions.reload } };
+        const seconds = inCombat ? BALANCE.combat.enemyReload : BALANCE.actions.reload;
+        next = { ...next, action: { kind: 'reload', endsAt: t.now + seconds } };
       }
     }
     if (e.mind.mode !== 'fight' && intent.mind.mode === 'fight') {
       t.events.push({ type: 'spotted', enemyId: id });
-      // GDD §3.2 (Q9, proposed): being spotted at close range starts focus too.
-      if (distance(next.pos, t.player.pos) < BALANCE.focus.autoSpotDistance) autoFocus(t);
     }
     t.enemies[id] = next;
   }
-}
-
-function autoFocus(t: Tick): void {
-  const before = t.clock.focus.active;
-  t.clock = startFocus(t.clock);
-  if (!before && t.clock.focus.active) t.events.push({ type: 'autoFocus' });
 }
 
 function resolveActions(t: Tick): void {
@@ -248,7 +489,10 @@ function resolveActions(t: Tick): void {
     t.player = finishAction(t, t.player);
   for (const id of t.state.enemyOrder) {
     const e = t.enemies[id]!;
-    if (e.action && e.action.endsAt <= t.now + 1e-9) t.enemies[id] = finishAction(t, e);
+    if (e.action && e.action.endsAt <= t.now + 1e-9) {
+      if (e.action.kind === 'shoot' && id === t.clock.combat?.actor) t.actorShot = true;
+      t.enemies[id] = finishAction(t, e);
+    }
   }
 }
 
@@ -298,23 +542,32 @@ function finishAction<F extends Fighter>(t: Tick, f: F): F {
     if (isPlayer) t.player = hurt as PlayerState;
     else t.enemies[target.id] = hurt as Enemy;
   }
-  if (isPlayer && 'hasShot' in shooter && !shooter.hasShot) {
-    // GDD §3.2 (Q9): the first shot an enemy fires at you starts focus.
-    autoFocus(t);
-    return { ...shooter, hasShot: true };
-  }
+  if (isPlayer && 'hasShot' in shooter && !shooter.hasShot) return { ...shooter, hasShot: true };
   return shooter;
 }
 
+/** Real time: bleeding wounds cost HP every few seconds (GDD §4.4). */
 function bleedAll(t: Tick): void {
-  const p = bleed(t.player, t.now);
+  bleedWith(t, (f) => bleed(f, t.now));
+}
+
+/** Combat: bleeding wounds cost HP once per round, at the end of the enemy turn (GDD §3.2). */
+function bleedRound(t: Tick): void {
+  bleedWith(t, (f) => bleedOnce(f, t.now));
+}
+
+function bleedWith(
+  t: Tick,
+  bleedFn: <F extends Fighter>(f: F) => { fighter: F; lost: number },
+): void {
+  const p = bleedFn(t.player);
   if (p.lost > 0) {
     t.player = p.fighter;
     t.events.push({ type: 'bled', id: 'player', damage: p.lost });
     if (p.fighter.downed) t.events.push({ type: 'downed', id: 'player' });
   }
   for (const id of t.state.enemyOrder) {
-    const e = bleed(t.enemies[id]!, t.now);
+    const e = bleedFn(t.enemies[id]!);
     if (e.lost > 0) {
       t.enemies[id] = e.fighter;
       t.events.push({ type: 'bled', id, damage: e.lost });

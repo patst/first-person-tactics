@@ -92,3 +92,46 @@ test.describe('mission (GDD §4c)', () => {
     expect((await getState(page)).player.stance).toBe('stand');
   });
 });
+
+test.describe('combat turns (GDD §3.2)', () => {
+  test('firing starts your turn; End turn hands over to the enemy and back', async ({
+    page,
+    isMobile,
+  }) => {
+    await startGame(page, '?mission=range&seed=2');
+    await expect(page.getByTestId('turn-banner')).toBeHidden();
+    await tapEnemy(page, isMobile);
+    await expect(page.getByTestId('shot-snap')).toBeVisible();
+    await expect(page.getByTestId('shot-snap')).not.toContainText('●'); // no costs in real time
+    if (isMobile) {
+      await page.getByTestId('fire').tap();
+    } else {
+      await expect.poll(() => page.evaluate(() => !!document.pointerLockElement)).toBe(true);
+      await tapEnemy(page, false);
+    }
+    // A snap shot: your turn, one action left, and the world waits.
+    const banner = page.getByTestId('turn-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner).toHaveAttribute('data-phase', 'player');
+    await expect(banner).toContainText('Your turn');
+    await expect(page.getByTestId('actions-left')).toHaveAttribute('data-value', '1');
+    await expect(page.getByTestId('shot-snap')).toContainText('●');
+    await expect(page.getByTestId('shot-head')).toContainText('●●');
+    const t0 = (await getState(page)).clock.worldTime;
+    await page.waitForTimeout(500);
+    expect((await getState(page)).clock.worldTime).toBe(t0);
+
+    if (isMobile) {
+      await expectTouchTarget(page, 'end-turn');
+      await page.getByTestId('end-turn').tap();
+    } else {
+      await page.keyboard.press('e');
+    }
+    // The enemy turn plays out, then it's your turn again with two actions.
+    await expect
+      .poll(async () => (await getState(page)).clock.combat?.turn, { timeout: 15_000 })
+      .toBe(2);
+    await expect(banner).toHaveAttribute('data-phase', 'player');
+    await expect(page.getByTestId('actions-left')).toHaveAttribute('data-value', '2');
+  });
+});
