@@ -26,8 +26,12 @@ on a phone in the same Wi-Fi network.
 Controls
 --------
   Desktop: click to look with the mouse, W A S D to move, Shift to run,
-           C to crouch, F (or the Focus button) for focus mode, Esc to free the mouse.
+           C to crouch, F (or the Focus button) for focus mode,
+           click an enemy to target it and click again to fire,
+           1-5 choose Snap / Head / Torso / Arms / Legs, R reload,
+           B bandage, Esc to free the mouse.
   Phone:   left thumb on the move stick, drag the right half to look,
-           buttons for crouch and focus.
+           tap an enemy, pick a shot next to it, then Fire; buttons for
+           Reload, Bandage, Crouch and Focus.
 
 In focus mode the world only moves while you move.

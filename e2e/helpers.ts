@@ -1,8 +1,12 @@
 import { expect, type Page } from '@playwright/test';
 import type { SimState } from '../src/core';
 
-export async function startGame(page: Page): Promise<void> {
-  await page.goto('/');
+/**
+ * Opens the game; `query` like `?mission=range&seed=2` starts a fixed test mission.
+ * Always at low quality: CI renders in software, and full resolution makes frames slow.
+ */
+export async function startGame(page: Page, query = ''): Promise<void> {
+  await page.goto(`/${query}${query ? '&' : '?'}quality=low`);
   await page.waitForSelector('body[data-ready=true]');
 }
 

@@ -54,7 +54,7 @@ PW_CHROMIUM_PATH=/path/to/chromium npm run e2e
 `.github/workflows/ci.yml` runs on every push and pull request:
 
 1. **check:** lint, format check, typecheck, unit tests with coverage, build (uploads `dist` as an artifact).
-2. **e2e:** Playwright on a desktop and a phone (touch) profile. On failure, the report and screenshots are uploaded as an artifact.
+2. **e2e:** Playwright on a desktop and a phone (touch) profile. On failure, the report and screenshots are uploaded as an artifact. CI runs one worker: the runners have 2 cores and render WebGL in software, and two browsers at once starve each other. The tests open the game with `?quality=low` (half resolution, small shadow map, no anti-aliasing) for the same reason.
 
 ## Releases
 
@@ -105,5 +105,6 @@ Other static hosts (Netlify, Cloudflare Pages, itch.io as an HTML5 game) also wo
 | Black screen, console says WebGL failed | Enable hardware acceleration; very old phones may lack WebGL           |
 | Mouse look does nothing                 | Click the view first (pointer lock); some browsers block it in iframes |
 | Slow e2e tests                          | Headless Chromium renders WebGL in software; that is expected          |
+| The game is slow on an old machine      | Add `?quality=low` to the URL                                          |
 | E2E: "Executable doesn't exist"         | `npx playwright install chromium` or set `PW_CHROMIUM_PATH`            |
 | E2E: port 4173 in use                   | Stop the other preview server or run with `E2E_PORT=4180`              |

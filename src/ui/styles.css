@@ -63,10 +63,18 @@ body {
   text-align: center;
 }
 
-.hud-buttons {
+.hud-actions {
   position: absolute;
   right: calc(12px + env(safe-area-inset-right));
   bottom: calc(12px + env(safe-area-inset-bottom));
+  left: calc(12px + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hud-buttons {
   display: flex;
   gap: 8px;
   pointer-events: auto;
@@ -138,4 +146,232 @@ body {
   height: 48px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.6);
+}
+
+.hud-status {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(17, 20, 28, 0.6);
+  font-size: 13px;
+  min-width: 160px;
+}
+
+.hud-objective {
+  font-weight: 600;
+}
+
+.hud-hp {
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.hud-hp-fill {
+  height: 100%;
+  background: #4cc26a;
+  transition: width 0.2s;
+}
+
+.hud-wounds {
+  color: #ff8a80;
+}
+
+.hud-ammo {
+  opacity: 0.85;
+}
+
+.hud-hint {
+  top: auto;
+  bottom: calc(196px + env(safe-area-inset-bottom));
+}
+
+.hud-buttons {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.hud-button:disabled {
+  opacity: 0.45;
+}
+
+.hud-fire {
+  min-width: 120px;
+  min-height: 56px;
+  background: rgba(176, 42, 32, 0.88);
+  font-weight: 700;
+  pointer-events: auto;
+}
+
+.hud-busy {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 24px);
+  transform: translateX(-50%);
+  font-size: 14px;
+  text-shadow: 0 1px 2px #000;
+}
+
+.hud-brackets {
+  position: absolute;
+  border: 2px solid rgba(255, 96, 72, 0.85);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.hud-target-label {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+}
+
+.hud-chips {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 120px;
+  pointer-events: auto;
+}
+
+.hud-chip {
+  min-height: 46px;
+  padding: 0 10px;
+  background: rgba(17, 20, 28, 0.55);
+  font-size: 14px;
+  text-align: left;
+}
+
+.hud-alert {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffd54a;
+  text-shadow: 0 1px 3px #000;
+}
+
+.hud-alert.fight {
+  color: #ff5a4a;
+}
+
+.hud-blood {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(120, 0, 0, 0.7) 100%);
+  transition: opacity 0.4s;
+}
+
+.hud-hurt {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: rgba(200, 20, 20, 0.35);
+}
+
+.hud-hurt.on {
+  animation: hud-hurt 0.35s ease-out;
+}
+
+@keyframes hud-hurt {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.hud-toast {
+  position: absolute;
+  left: 50%;
+  top: 28%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: rgba(17, 20, 28, 0.8);
+  font-size: 16px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.hud-toast.show {
+  opacity: 1;
+}
+
+.hud-float {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  font-weight: 700;
+  font-size: 16px;
+  text-shadow: 0 1px 3px #000;
+  animation: hud-float 1.1s ease-out forwards;
+}
+
+.hud-float.hit {
+  color: #ffd54a;
+}
+
+.hud-float.crit {
+  color: #ff7043;
+}
+
+.hud-float.miss {
+  color: #cfd8dc;
+}
+
+@keyframes hud-float {
+  to {
+    opacity: 0;
+    margin-top: -30px;
+  }
+}
+
+.hud-end {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 12, 18, 0.6);
+  pointer-events: auto;
+}
+
+.hud-end[hidden] {
+  display: none;
+}
+
+.hud-end-box {
+  padding: 20px 24px;
+  border-radius: 14px;
+  background: #161a23;
+  text-align: center;
+  max-width: 90%;
+}
+
+.hud-end-title {
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.hud-end-row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 14px;
+  flex-wrap: wrap;
 }

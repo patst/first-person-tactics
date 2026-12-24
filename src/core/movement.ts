@@ -1,13 +1,41 @@
 import { BALANCE } from './balance';
-import type { Box, PlayerState, TickInput, Vec2, World } from './types';
+import type { Box, Fighter, PlayerState, TickInput, Vec2, World } from './types';
+import { legSpeedFactor } from './wounds';
 
 /** Longest movement between two collision checks (metres); thinner than any wall. */
 const MAX_STEP_M = 0.1;
 
-/** GDD §4.1: speed for the stance and the run key, metres per second. */
-export function moveSpeed(player: PlayerState, run: boolean): number {
-  if (player.stance === 'crouch') return BALANCE.move.crouch;
-  return run ? BALANCE.move.run : BALANCE.move.walk;
+type Walker = Pick<Fighter, 'pos' | 'yaw' | 'stance' | 'wounds'>;
+
+/** GDD §4.1, §4.4: speed for the stance and the run key, slowed by leg wounds (m/s). */
+export function moveSpeed(f: Pick<Fighter, 'stance' | 'wounds'>, run: boolean): number {
+  const base =
+    f.stance === 'crouch' ? BALANCE.move.crouch : run ? BALANCE.move.run : BALANCE.move.walk;
+  return base * legSpeedFactor(f);
+}
+
+/** Moves a fighter along a ground direction (length ≤ 1) for one step, with collisions. */
+export function moveAlong<F extends Walker>(
+  f: F,
+  dir: Vec2,
+  run: boolean,
+  dt: number,
+  world: World,
+): { fighter: F; activity: number } {
+  const len = Math.hypot(dir.x, dir.z);
+  if (len < 1e-6) return { fighter: f, activity: 0 };
+  const scale = Math.min(1, len) / len;
+  const speed = moveSpeed(f, run) * dt * scale;
+  const pos = resolveCollisions(
+    { x: f.pos.x + dir.x * speed, z: f.pos.z + dir.z * speed },
+    BALANCE.move.radius,
+    world,
+  );
+  const moved = Math.hypot(pos.x - f.pos.x, pos.z - f.pos.z);
+  return {
+    fighter: { ...f, pos },
+    activity: dt > 0 ? Math.min(1, moved / (BALANCE.move.run * dt)) : 0,
+  };
 }
 
 /** Applies looking: yaw wraps to −π..π, pitch is clamped (GDD §4.1). */
@@ -25,12 +53,12 @@ export function look(player: PlayerState, dYaw: number, dPitch: number): PlayerS
  * along walls instead of sticking.
  * @returns the new player and the fraction 0..1 of run speed actually used (for focus, §3.2).
  */
-export function walk(
-  player: PlayerState,
+export function walk<F extends Walker>(
+  player: F,
   input: Pick<TickInput, 'forward' | 'strafe' | 'run'>,
   dt: number,
   world: World,
-): { player: PlayerState; activity: number } {
+): { player: F; activity: number } {
   let f = input.forward;
   let s = input.strafe;
   const len = Math.hypot(f, s);
